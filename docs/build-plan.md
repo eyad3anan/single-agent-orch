@@ -26,9 +26,9 @@ Dependencies: `langgraph`, `langgraph-checkpoint-sqlite`, `langchain-google-gena
 - a second refund on an order with a new key returns an error
 - `search_policy` finds a section for every topic
 
-## [ ] Phase 3: ReAct loop
+## [x] Phase 3: ReAct loop
 
-State plus the `prepare`, `agent`, `tools` and `finish` nodes, driven by a scripted fake model. Triage is stubbed. Concepts: agent loop, ReAct, state.
+State plus the `prepare`, `agent` and `tools` nodes, driven by a scripted fake model. Triage and customer history are stubbed, and risky tools are refused until phase 4. Concepts: agent loop, ReAct, state.
 
 **Done when** tests show:
 - order, policy and calculation run in sequence and reach a final answer
@@ -60,7 +60,7 @@ The `review` and `execute` nodes, with `SqliteSaver`. Concepts: human in the loo
 
 ## [ ] Phase 6: Memory
 
-Summarizing in `agent`, and `SqliteStore` in `prepare` and `finish`. Concepts: short-term memory, long-term memory.
+Summarizing in `agent`, the `finish` node, and `SqliteStore` in `prepare` and `finish`. Concepts: short-term memory, long-term memory.
 
 **Done when** tests show:
 - a long history shrinks, and every remaining tool call still has its result

@@ -16,12 +16,14 @@ START -> prepare -> agent --(read-only tool)--> tools ----> agent
 
 | Node | Does | Writes outside the graph |
 |---|---|---|
-| `prepare` | Checks the ticket, runs triage, loads customer history | no |
+| `prepare` | Runs triage, loads customer history | no |
 | `agent` | Summarizes if the history is long, builds the context, calls the model | no |
 | `tools` | Runs read-only tools and returns their results or errors | no |
 | `review` | Checks the planned action, then calls `interrupt()` | no |
 | `execute` | Runs the approved or edited action | refund and outbox rows |
 | `finish` | Saves the outcome to long-term memory | memory row |
+
+`open_ticket()` checks the ticket and email and builds the starting state before the graph runs.
 
 Routing after `agent`: if any call in the message is in `RISKY_TOOLS`, go to `review`. `review` handles the first risky call. Every other call in that message gets a `ToolMessage` saying it did not run and can be requested again.
 
@@ -52,7 +54,7 @@ State holds JSON types and LangChain messages only, so the checkpointer can save
 Built fresh on every `agent` turn, in this order:
 
 1. System message: `prompts/system_prompt.md` with `{current_date}`, `{customer_email}` and `{customer_history}` filled in.
-2. Human message: the ticket inside `<ticket>` tags.
+2. Human message: the ticket inside `<ticket>` tags, with `<`, `>` and `&` escaped so it cannot close the tag.
 3. Human message: the summary inside `<earlier_steps>` tags, if there is one.
 4. The remaining `messages`.
 
