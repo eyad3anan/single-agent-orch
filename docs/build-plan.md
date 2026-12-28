@@ -16,7 +16,7 @@ Dependencies: `langgraph`, `langgraph-checkpoint-sqlite`, `langchain-google-gena
 
 **Done when:** every row of the table in `tools-and-guardrails.md` passes as a test, and a test confirms that the windows and fees in `data/return_policy.md` match the constants.
 
-## [ ] Phase 2: Database and tools
+## [x] Phase 2: Database and tools
 
 `support_agent/db.py`, `support_agent/tools.py`, `main.py seed`. Concepts: tool calling, guardrails.
 

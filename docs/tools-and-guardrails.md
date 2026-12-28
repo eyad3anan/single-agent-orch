@@ -61,20 +61,20 @@ CREATE TABLE refunds (
   idempotency_key TEXT NOT NULL UNIQUE,
   amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
   reason          TEXT NOT NULL,
-  created_at      TEXT NOT NULL
+  created_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE outbox (
   idempotency_key TEXT PRIMARY KEY,
   to_email        TEXT NOT NULL,
   subject         TEXT NOT NULL,
   body            TEXT NOT NULL,
-  created_at      TEXT NOT NULL
+  created_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
 - An order holds one product and can be refunded once. The `refunds` primary key enforces this even if two tickets run at the same time.
 - `idempotency_key` is `thread_id:tool_call_id`. If the program crashes after a write but before the checkpoint, `execute` runs again, finds the key and returns the first result.
-- `seed` creates orders with delivery dates counted back from today, so the demo keeps working. It recreates `support.db` and asks for confirmation if the file already has refunds.
+- `seed` creates orders with delivery dates counted back from today, so the demo keeps working. It replaces the tables in `support.db` and asks for confirmation if they already hold refunds or emails.
 
 ## Human review
 
