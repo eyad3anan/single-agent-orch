@@ -10,7 +10,7 @@ Dependencies: `langgraph`, `langgraph-checkpoint-sqlite`, `langchain-google-gena
 
 **Done when:** `uv sync` succeeds and `git status` does not list `.env`.
 
-## [ ] Phase 1: Refund math
+## [x] Phase 1: Refund math
 
 `support_agent/refund.py`. Concepts: guardrails.
 

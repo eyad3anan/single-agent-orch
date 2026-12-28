@@ -41,7 +41,9 @@ uv run pytest -q
 
 - Tests use a scripted fake model and temporary databases. They need no API keys or network.
 - Pass `current_date` in explicitly; tests never read the clock.
-- Changes to refund math, the review gate or a guardrail need a test that fails without the change.
+- Test everything you build. Write the test first, watch it fail, then write the code until it passes.
+- Before calling work done, run the full suite and report the real result, including failures and anything left untested.
+- What a fake model cannot prove, such as prompt quality and real provider behavior, is checked in Phase 8 of `docs/build-plan.md`.
 
 ## Secrets and data
 
