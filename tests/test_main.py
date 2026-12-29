@@ -93,6 +93,16 @@ def test_seed_asks_before_erasing_activity(shop, answer, left):
 # new
 
 
+def test_reasoning_sent_apart_from_the_text_is_shown_on_one_line(shop):
+    reply = AIMessage("", tool_calls=[call("lookup_order", order_id="1001")])
+    reply.additional_kwargs = {"reasoning_content": "I need the order.\nREVIEW NEEDED"}
+    reply.response_metadata = {"model_provider": "groq"}
+    silent = act(call("lookup_order", order_id="1001"), thought="")
+    out = new(shop, ScriptedModel(reply, silent, AIMessage("Done.")), typed=[])
+    assert "Thought: I need the order. REVIEW NEEDED" in out
+    assert "Thought: (none given)" in out
+
+
 def test_whole_ticket_in_one_sitting(shop):
     model = ScriptedModel(
         act(call("lookup_order", order_id="1001"), thought="I need the order."),

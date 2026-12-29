@@ -42,6 +42,7 @@ Routing after `review`: if it added a `ToolMessage` (rejected or invalid), go to
 | `customer_history` | Text built from long-term memory |
 | `summary` | Summary of messages that were removed |
 | `order_id` | Set when `lookup_order` succeeds |
+| `calculated_order_id` | Set when `calculate_refund` succeeds |
 | `decision` | The latest human decision |
 | `rejected` | Rejected `{tool, args}` pairs |
 
@@ -79,7 +80,7 @@ Adding a node or a tool round to the normal path uses up this margin. Recount be
 | Role | Primary | Fallback |
 |---|---|---|
 | Triage | Groq `openai/gpt-oss-20b` | Gemini `gemini-3.5-flash-lite` |
-| Agent, `refund` route | Gemini `gemini-helium` | Groq `openai/gpt-oss-120b` |
+| Agent, `refund` route | Groq `openai/gpt-oss-120b` | Gemini `gemini-3.5-flash-lite` |
 | Agent, `question` route | Gemini `gemini-3.5-flash-lite` | Groq `openai/gpt-oss-20b` |
 | Summarizer | Groq `openai/gpt-oss-20b` | Gemini `gemini-3.5-flash-lite` |
 
@@ -88,6 +89,8 @@ Triage returns structured output: `route` and `suspicious`. If triage fails on b
 The route selects a model, not permissions. Both routes have the same tools and the same review gate.
 
 These models were listed as available on 2026-12-28, and each Gemini model here has a free tier. Many tutorials still use `gemini-2.5-flash` and `llama-3.3-70b-versatile`. Google has deprecated the first, and Groq ended free and developer access to the second.
+
+On 2026-12-29 Groq's free tier allowed 100 requests per day for `openai/gpt-oss-120b`, about 16 refund tickets **[tested live]**.
 
 - Gemini models: https://ai.google.dev/gemini-api/docs/models
 - Groq models: https://console.groq.com/docs/models
@@ -110,9 +113,11 @@ primary.bind_tools(TOOLS).with_fallbacks(
 
 A bad API key or malformed request is left out on purpose. It should fail loudly instead of being hidden by the fallback.
 
-Each provider gets one attempt with a 30-second timeout, so the backup starts at once. That is `max_retries=1` for Gemini, which counts attempts, and `max_retries=0` for Groq, which counts retries and may wait up to 60 seconds before one.
+Each provider gets one attempt with a 15-second timeout, so the backup starts at once. That is `max_retries=1` for Gemini, which counts attempts, and `max_retries=0` for Groq, which counts retries and may wait up to 60 seconds before one.
 
-Leave `temperature` unset for Gemini Helium; its server ignores custom values.
+Groq answers a badly written tool call with a 400 whose code is `tool_use_failed`. `models.py` turns only that 400 into an error the fallback handles.
+
+`gemini-helium` was the first choice for refunds. Its free tier allows 20 requests per day, about three tickets, and it was often overloaded **[tested live 2026-12-29]**. Going back to it needs one more change: Gemini refuses tool calls from other models unless they carry a placeholder "thought signature", and LangChain adds that only when the model name has a version number.
 
 A thread can switch providers partway through. The Gemini adapter handles tool calls that came from another model.
 

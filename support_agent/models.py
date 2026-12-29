@@ -1,5 +1,6 @@
 """Which model does which job, and which one takes over when it fails."""
 
+import logging
 from typing import Literal
 
 import groq
@@ -12,13 +13,19 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
     OutputParserException,
 )
+from langchain_core.runnables import RunnableLambda
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 from pydantic import BaseModel, ValidationError
 
 from support_agent.tools import TOOLS
 
-TIMEOUT = 30  # seconds
+TIMEOUT = 15  # seconds; an overloaded provider can use all of it on every turn before the backup starts
+
+# Expected whenever Gemini continues a ticket Groq worked on, and it would print over the review screen.
+logging.getLogger("langchain_google_genai.chat_models").addFilter(
+    lambda record: not record.getMessage().startswith("Dropping reasoning block")
+)
 
 # Errors that switch to the backup. A bad key or bad request is left out so that it fails loudly.
 # LangChain does not convert every provider error, so the libraries' own errors are listed too.
@@ -54,6 +61,21 @@ def _groq(model: str):
     return ChatGroq(model=model, max_retries=0, timeout=TIMEOUT)
 
 
+def _groq_agent(model: str):
+    """Groq answers a tool call the model wrote badly with a 400. That is worth a backup; other 400s are our bugs."""
+    bound = _groq(model).bind_tools(TOOLS)
+
+    def invoke(messages):
+        try:
+            return bound.invoke(messages)
+        except groq.BadRequestError as e:
+            if "tool_use_failed" not in str(e):
+                raise
+            raise ModelAPIError(str(e)) from e
+
+    return RunnableLambda(invoke)
+
+
 def _with_backup(primary, backup):
     return primary.with_fallbacks([backup], exceptions_to_handle=PROVIDER_DOWN)
 
@@ -68,10 +90,10 @@ def load_models() -> dict:
         "summarizer": _with_backup(_groq("openai/gpt-oss-20b"), _gemini("gemini-3.5-flash-lite")),
         "triage": _with_backup(sorter(_groq("openai/gpt-oss-20b")), sorter(_gemini("gemini-3.5-flash-lite"))),
         "refund": _with_backup(
-            _gemini("gemini-helium").bind_tools(TOOLS), _groq("openai/gpt-oss-120b").bind_tools(TOOLS)
+            _groq_agent("openai/gpt-oss-120b"), _gemini("gemini-3.5-flash-lite").bind_tools(TOOLS)
         ),
         "question": _with_backup(
-            _gemini("gemini-3.5-flash-lite").bind_tools(TOOLS), _groq("openai/gpt-oss-20b").bind_tools(TOOLS)
+            _gemini("gemini-3.5-flash-lite").bind_tools(TOOLS), _groq_agent("openai/gpt-oss-20b")
         ),
     }
 

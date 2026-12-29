@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fakes import act, call
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from support_agent import models
 from support_agent.models import CAUTIOUS, Triage, load_models, triage
 
 HI = [HumanMessage("Hi")]
-PRIMARY = {"triage": "groq", "summarizer": "groq", "refund": "gemini", "question": "gemini"}
+PRIMARY = {"triage": "groq", "summarizer": "groq", "refund": "groq", "question": "gemini"}
 OTHER = {"groq": "gemini", "gemini": "groq"}
 
 
@@ -78,7 +78,7 @@ def providers(monkeypatch):
 @pytest.mark.parametrize("role, model", [
     ("triage", "openai/gpt-oss-20b"),
     ("summarizer", "openai/gpt-oss-20b"),
-    ("refund", "gemini-helium"),
+    ("refund", "openai/gpt-oss-120b"),
     ("question", "gemini-3.5-flash-lite"),
 ])
 def test_each_role_uses_its_own_model_once(providers, role, model):
@@ -89,7 +89,7 @@ def test_each_role_uses_its_own_model_once(providers, role, model):
 @pytest.mark.parametrize("role, backup", [
     ("triage", "gemini-3.5-flash-lite"),
     ("summarizer", "gemini-3.5-flash-lite"),
-    ("refund", "openai/gpt-oss-120b"),
+    ("refund", "gemini-3.5-flash-lite"),
     ("question", "openai/gpt-oss-20b"),
 ])
 @pytest.mark.parametrize("status", [429, 500, 503])
@@ -103,7 +103,7 @@ def test_backup_takes_over_at_once(providers, role, backup, status):
     assert time.monotonic() - started < 5  # does not wait for the 30 second retry-after
 
 
-@pytest.mark.parametrize("role", ["triage", "refund"])
+@pytest.mark.parametrize("role", ["triage", "refund", "question"])
 def test_timeout_triggers_the_backup(providers, monkeypatch, role):
     monkeypatch.setattr(models, "TIMEOUT", 0.4)
     providers.behavior[PRIMARY[role]] = "slow"
@@ -111,14 +111,14 @@ def test_timeout_triggers_the_backup(providers, monkeypatch, role):
     assert providers.calls[-1][0] == OTHER[PRIMARY[role]]
 
 
-@pytest.mark.parametrize("role, variable", [("triage", "GROQ_API_BASE"), ("refund", "GOOGLE_GEMINI_BASE_URL")])
+@pytest.mark.parametrize("role, variable", [("triage", "GROQ_API_BASE"), ("question", "GOOGLE_GEMINI_BASE_URL")])
 def test_unreachable_provider_triggers_the_backup(providers, monkeypatch, role, variable):
     monkeypatch.setenv(variable, "http://127.0.0.1:1")
     load_models()[role].invoke(HI)
     assert [p for p, _ in providers.calls] == [OTHER[PRIMARY[role]]]
 
 
-@pytest.mark.parametrize("role", ["triage", "refund"])
+@pytest.mark.parametrize("role", ["triage", "refund", "question"])
 @pytest.mark.parametrize("status", [400, 401, 403])
 def test_bad_key_or_request_is_not_hidden(providers, role, status):
     providers.behavior[PRIMARY[role]] = status
@@ -130,17 +130,42 @@ def test_bad_key_or_request_is_not_hidden(providers, role, status):
 def test_tools_are_bound_on_both_providers(providers):
     model = load_models()["refund"]
     model.invoke(HI)
-    providers.behavior["gemini"] = 500
+    providers.behavior["groq"] = 500
     model.invoke(HI)
     for body in (providers.bodies[0], providers.bodies[-1]):
         assert "issue_refund" in json.dumps(body["tools"])
 
 
-def test_gemini_can_continue_a_ticket_groq_started(providers):
+def test_gemini_takes_over_when_groq_writes_a_broken_tool_call(providers):
+    providers.behavior["groq"], providers.error = 400, "Failed to call a function. code: tool_use_failed"
+    load_models()["refund"].invoke(HI)
+    assert [p for p, _ in providers.calls] == ["groq", "gemini"]
+
+
+@pytest.mark.parametrize("role", ["refund", "question"])
+def test_gemini_can_continue_a_ticket_groq_started(providers, role):
+    providers.behavior["groq"] = 429
     started = act(call("lookup_order", order_id="1001"))
     started.response_metadata = {"model_provider": "groq"}
-    load_models()["refund"].invoke([*HI, started, ToolMessage("found", tool_call_id=started.tool_calls[0]["id"])])
-    assert "functionCall" in json.dumps(providers.bodies[0])
+    load_models()[role].invoke([*HI, started, ToolMessage("found", tool_call_id=started.tool_calls[0]["id"])])
+    [part] = [p for c in providers.bodies[-1]["contents"] for p in c["parts"] if "functionCall" in p]
+    assert part["thoughtSignature"] == "skip_thought_signature_validator"  # Gemini refuses unsigned calls
+
+
+def test_switching_providers_prints_nothing_on_the_review_screen(providers, caplog):
+    started = AIMessage([{"type": "reasoning", "reasoning": "Hm"}], tool_calls=[call("lookup_order", order_id="1001")])
+    started.response_metadata = {"model_provider": "groq"}
+    load_models()["question"].invoke([*HI, started, ToolMessage("found", tool_call_id=started.tool_calls[0]["id"])])
+    assert not caplog.records
+
+
+def test_geminis_own_signature_is_kept(providers):
+    started = act(call("lookup_order", order_id="1001"))
+    call_id = started.tool_calls[0]["id"]
+    started.additional_kwargs = {"__gemini_function_call_thought_signatures__": {call_id: "cmVhbA=="}}
+    load_models()["question"].invoke([*HI, started, ToolMessage("found", tool_call_id=call_id)])
+    [part] = [p for c in providers.bodies[-1]["contents"] for p in c["parts"] if "functionCall" in p]
+    assert part["thoughtSignature"] == "cmVhbA=="
 
 
 def test_triage_reads_the_answer(providers):

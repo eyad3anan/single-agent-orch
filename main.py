@@ -121,10 +121,17 @@ def show_message(message) -> None:
     elif message.type == "ai":
         label = "Thought" if message.tool_calls or message.invalid_tool_calls else "Done"
         model = message.response_metadata.get("model_name")
-        print(f"\n{label}: {clean(message.text)}{f'  [{model}]' if model else ''}")
+        text = message.text if label == "Done" else thought(message)
+        print(f"\n{label}: {clean(text)}{f'  [{model}]' if model else ''}")
         for call in message.tool_calls:
             args = ", ".join(f"{k}={v!r}" for k, v in call["args"].items())
             print(clean(f"Action: {call['name']}({args})"))
+
+
+def thought(message) -> str:
+    """The model's reasoning on one line. Some models send it apart from the text, and some send none."""
+    blocks = (block.get("reasoning", "") for block in message.content_blocks if block["type"] == "reasoning")
+    return " ".join((message.text or " ".join(blocks)).split()) or "(none given)"
 
 
 # Review
@@ -153,25 +160,32 @@ def ask_reviewer(graph, config: dict, action: dict):
 
 
 def show_review(action: dict) -> None:
-    args, order, result = action["args"], action["order"], action["calculation"]
     print("\n" + "=" * 60 + "\nREVIEW NEEDED")
-    row("Action", action["tool"])
+    for label, value in review_rows(action):
+        row(label, quoted(value) if label in ("Body", "Ticket") else value)
+
+
+def review_rows(action: dict) -> list[tuple[str, str]]:
+    """What the reviewer needs to see, as (label, value). The values are not cleaned."""
+    args, order, result = action["args"], action["order"], action["calculation"]
+    rows = [("Action", action["tool"])]
     if order:
         refunded = order["refunded_cents"]
         status = "nothing refunded yet" if refunded is None else f"refunded {dollars(refunded)}"
         paid = dollars(order["paid_cents"])
-        row("Order", f"{order['order_id']}  {order['product_name']} ({order['category']}), paid {paid}, {status}")
+        rows.append(
+            ("Order", f"{order['order_id']}  {order['product_name']} ({order['category']}), paid {paid}, {status}")
+        )
     if action["tool"] == "issue_refund":
-        row("Amount", dollars(args["amount_cents"]))
-        row("Reason", args["reason"])
-        row("Rule", result["rule"])
-        row("Math", result["breakdown"])
+        rows += [
+            ("Amount", dollars(args["amount_cents"])),
+            ("Reason", args["reason"]),
+            ("Rule", result["rule"]),
+            ("Math", result["breakdown"]),
+        ]
     else:
-        row("To", action["customer_email"])
-        row("Subject", args["subject"])
-        row("Body", quoted(args["body"]))
-    row("Ticket", quoted(action["ticket"]))
-    row("Warnings", "; ".join(action["warnings"]) or "none")
+        rows += [("To", action["customer_email"]), ("Subject", args["subject"]), ("Body", args["body"])]
+    return [*rows, ("Ticket", action["ticket"]), ("Warnings", "; ".join(action["warnings"]) or "none")]
 
 
 def ask_edits(action: dict) -> dict:

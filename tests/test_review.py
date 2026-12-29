@@ -158,10 +158,13 @@ def test_repeating_a_rejected_call_is_blocked_without_a_pause(desk):
     email("You will receive 500.00 USD."),
     email("Hi", subject="Your $500 refund"),
     email(""),
+    email("You should see the credit reflected soon."),
+    email("It has been refunded to your original payment method."),
+    email("Expect it within 5 business days."),
 ])
 def test_bad_plans_are_blocked_without_a_pause(desk, bad):
     model = ScriptedModel(lookup(), act(bad), AIMessage("Stopping."))
-    desk.start(model)
+    desk.start(model, triage=FakeTriage(route="question"))  # a refund route would block the emails for another reason
     assert model.seen[2][-1].text.startswith("ERROR")
     assert desk.pending() is None and desk.nothing_written
 
@@ -170,10 +173,25 @@ def test_bad_plans_are_blocked_without_a_pause(desk, bad):
     "Your headphones cost $129.99, plus $7.99 shipping.",
     "The restocking fee would be $19.50.",
     "Order 1001 was delivered 10 days ago.",
+    "We can only refund electronics within 30 days of delivery, and yours arrived 45 days ago.",
 ])
-def test_emails_may_quote_the_orders_own_amounts(desk, body):
-    desk.start(ScriptedModel(lookup(), act(email(body))))
+def test_emails_may_state_facts_about_the_order(desk, body):
+    desk.start(ScriptedModel(lookup(), act(email(body))), triage=FakeTriage(route="question"))
     assert desk.pending()["args"]["body"] == body
+
+
+def test_a_refund_request_is_not_answered_before_the_code_has_decided(desk):
+    calculate = act(call("calculate_refund", order_id="1003", reason="changed_mind"))
+    model = ScriptedModel(lookup("1003"), act(email("Sorry, it is too late. Expect news soon.")), calculate, act(email("Sorry, it is too late.")))
+    desk.start(model)
+    assert "calculate_refund" in model.seen[2][-1].text
+    assert desk.pending()["args"]["body"] == "Sorry, it is too late."
+
+
+def test_all_problems_with_an_email_are_reported_at_once(desk):
+    model = ScriptedModel(lookup(), act(email("$50 will reach your payment method.")), AIMessage("Stopping."))
+    desk.start(model)
+    assert all(part in model.seen[2][-1].text for part in ("$50", "payment method", "calculate_refund"))
 
 
 def test_after_an_edit_the_email_must_use_the_edited_amount(desk):

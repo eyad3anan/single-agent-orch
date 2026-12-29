@@ -114,7 +114,8 @@ Warnings  none
 - Ticket and email text is untrusted. Each line is shown behind a `|`, and control characters become `?`, so it cannot imitate or redraw the screen.
 - **Edit:** a refund's amount can change, and an email's subject and body can change. The original tool call stays in the history. The `ToolMessage` reports what the human changed so the agent uses the new values.
 - **Reject:** a note is required. The agent receives `REJECTED by reviewer: <note>`.
-- `decide()` in `graph.py` is the only way to resume a review. It raises `ValueError` for an unusable decision and leaves the ticket paused, so `main.py` can ask again.
+- `decide()` in `graph.py` is the only way to resume a review. It raises `ValueError` for an unusable decision and leaves the ticket paused, so `main.py` and `app.py` can ask again.
+- On the web page, every button and form carries the ID of the review it belongs to. A click on an outdated tab is ignored instead of deciding the next action.
 
 ## Guardrails
 
@@ -128,6 +129,8 @@ Warnings  none
 | Refund, as edited by the human | Between 1 cent and item price plus shipping | Ask the reviewer again |
 | Refund, always | Order not already refunded | Error `ToolMessage` |
 | Email, as planned by the model | Every dollar amount matches this order's prices, fee or issued refund | Error `ToolMessage`, no pause |
+| Email, as planned by the model | No promise about when or how the money arrives (English only) | Error `ToolMessage`, no pause |
+| Email that answers a refund request | `calculate_refund` has run for the order, unless it is already refunded | Error `ToolMessage`, no pause |
 | Email, always | Recipient is `customer_email` from state | Cannot be changed |
 | Repeat | Not the same tool and arguments as a rejected call | Error `ToolMessage`, no pause |
 | Loop | `recursion_limit=12` | Stop and report that a person is needed |

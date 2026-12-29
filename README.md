@@ -2,13 +2,13 @@
 
 An automated support operator for refund requests. It reads a customer's ticket, looks up the order, checks the return policy, works out the exact refund, then stops and asks you before it moves money or emails anyone.
 
-> **Status:** everything is built and works in tests. It has not run against the real Gemini and Groq services yet; that is the last phase in [docs/build-plan.md](docs/build-plan.md).
+> **Status:** everything is built and has handled tickets with the real Gemini and Groq services. The last full start-to-finish test is still to be repeated on the finished code; see [docs/build-plan.md](docs/build-plan.md).
 
 ## What happens to a ticket
 
 1. **Investigate.** The agent looks up the order in SQLite and reads the relevant policy sections.
 2. **Evaluate.** Python code checks the dates and rules and calculates the amount to the cent.
-3. **Pause.** The planned refund appears in your terminal. You approve, edit or reject it.
+3. **Pause.** The planned refund appears in your terminal or on the web page. You approve, edit or reject it.
 4. **Finish.** The agent issues the refund and drafts a confirmation email, which you also review. If you rejected the refund, it reads your note and changes its plan.
 
 You can close the program during a pause and resume later with the thread ID.
@@ -43,6 +43,18 @@ To continue a paused ticket:
 uv run main.py resume <thread-id>
 ```
 
+Or use the web page, which opens at http://localhost:8501 and only on this computer:
+
+```
+uv run streamlit run app.py
+```
+
+It has no login, and anyone who can open it can approve refunds, so do not put it online.
+
+## Free limits
+
+On 2026-12-29 Groq's free tier allowed 100 requests per day for the main refund model. A refund ticket needs about six, so that is about 16 tickets. After that, Gemini takes over.
+
 ## Where each concept lives
 
 | Concept | How this project uses it | Code |
@@ -63,6 +75,7 @@ uv run main.py resume <thread-id>
 
 ```
 main.py                     terminal commands and the review screen
+app.py                      the same agent as a web page (Streamlit)
 support_agent/
   graph.py                  state, nodes and wiring
   models.py                 model routing and fallbacks

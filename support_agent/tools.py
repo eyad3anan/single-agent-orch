@@ -146,6 +146,14 @@ def _explain(e: ValidationError) -> str:
     return "Invalid arguments. " + "; ".join(f"{'.'.join(map(str, p['loc']))}: {p['msg']}" for p in e.errors())
 
 
+# English only: a promise in another language reaches the reviewer unchecked.
+PROMISE = re.compile(
+    r"payment method|original (?:card|payment)|business days?"
+    r"|\b(?:credit|refund|money|funds)\b[^.\n]{0,80}\b(?:soon|shortly|appear|arrive|reflect\w*)\b",
+    re.IGNORECASE,
+)
+
+
 def check_plan(name: str, args: dict, order_id: str | None, ctx: Context) -> str | None:
     """Say what is wrong with a risky call the model planned, or None if a human may see it."""
     try:
@@ -164,12 +172,17 @@ def check_plan(name: str, args: dict, order_id: str | None, ctx: Context) -> str
             return f"amount_cents must be {result['amount_cents']} for reason {args['reason']}."
 
     if name == "send_customer_email":
+        text = f"{args['subject']}\n{args['body']}"
+        problems = []
         known = set()
         if order:
             known = {order["item_price_cents"], order["shipping_cents"], refund.restocking_fee(order), order["refunded_cents"]}
-        for amount in re.findall(r"\$\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*\.\d{2}\b", f"{args['subject']}\n{args['body']}"):
+        for amount in re.findall(r"\$\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*\.\d{2}\b", text):
             if Decimal(re.sub(r"[$,\s]", "", amount)) * 100 not in known:
-                return f"The email mentions {amount}, which is not a price, fee or issued refund on this order."
+                problems.append(f"The email mentions {amount}, which is not a price, fee or issued refund on this order.")
+        if promise := PROMISE.search(text):
+            problems.append(f'The email says "{promise[0]}". Nobody knows when or how the money arrives, so leave that out.')
+        return " ".join(problems) or None
     return None
 
 

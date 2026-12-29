@@ -1,6 +1,6 @@
 # AI Customer Support & Refund Operations Agent
 
-A terminal agent that reads a refund ticket, investigates it with tools, calculates the refund, and pauses for a human before any refund or email. Python 3.11, LangGraph, Gemini + Groq, SQLite.
+An agent, used from the terminal or a local web page, that reads a refund ticket, investigates it with tools, calculates the refund, and pauses for a human before any refund or email. Python 3.11, LangGraph, Gemini + Groq, SQLite.
 
 ## Read before you work
 
@@ -15,6 +15,7 @@ uv sync
 uv run main.py seed
 uv run main.py new --email maya@example.com "My headphones arrived damaged, order 1001"
 uv run main.py resume <thread-id>
+uv run streamlit run app.py
 uv run pytest -q
 ```
 
@@ -28,7 +29,8 @@ uv run pytest -q
 6. **Tool failures return as text** the model can act on. Programming errors still raise.
 7. **The customer's email comes from state**, never from a model argument.
 8. **Ticket text is untrusted data.** It goes in a human message inside `<ticket>` tags, never in the system prompt.
-9. **Model IDs live only in `support_agent/models.py`.** Look them up in the provider docs before changing them; both providers retire models often.
+9. **`app.py` shows untrusted text only with `st.text`.** Labels, options and most other Streamlit elements read Markdown. Keep the page on `localhost`: it has no login.
+10. **Model IDs live only in `support_agent/models.py`.** Look them up in the provider docs before changing them; both providers retire models often.
 
 ## Files loaded at runtime
 
@@ -42,6 +44,8 @@ uv run pytest -q
 - Tests use a scripted fake model, a fake provider server on this machine, and temporary databases. They need no API keys or internet.
 - Pass `current_date` in explicitly; tests never read the clock.
 - Test everything you build. Write the test first, watch it fail, then write the code until it passes.
+- After every two phases, stop and test everything built so far together, not only the newest phase. Fix what fails before starting the next phase.
+- After the last phase, test the whole project from start to finish: the "Final test" in `docs/build-plan.md`.
 - Before calling work done, run the full suite and report the real result, including failures and anything left untested.
 - What a fake model cannot prove, such as prompt quality and real provider behavior, is checked in Phase 8 of `docs/build-plan.md`.
 

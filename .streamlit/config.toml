@@ -1,0 +1,9 @@
+# There is no login, so only this computer may open the page.
+[server]
+address = "localhost"
+
+[client]
+toolbarMode = "minimal"  # hides the Deploy button
+
+[browser]
+gatherUsageStats = false

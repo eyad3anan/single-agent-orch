@@ -34,6 +34,7 @@ class State(TypedDict, total=False):
     customer_history: str
     summary: str
     order_id: str
+    calculated_order_id: str
     decision: dict
     rejected: list[dict]
 
@@ -89,6 +90,16 @@ def answer_calls(message, results: dict[str, str]) -> list[ToolMessage]:
 
 def risky_call(message) -> dict | None:
     return next((c for c in message.tool_calls if c["name"] in RISKY_TOOLS), None)
+
+
+def undecided(state: State, call: dict, ctx: Context) -> str | None:
+    """Models sometimes judge eligibility themselves. A refund request is only answered once the code has decided."""
+    if call["name"] != "send_customer_email" or state["route"] != "refund":
+        return None
+    order = find_order(state.get("order_id"), ctx)
+    if order is None or order["refunded_cents"] is not None or state.get("calculated_order_id") == order["order_id"]:
+        return None
+    return f"Call calculate_refund for order {order['order_id']} first: its result decides whether a refund is possible."
 
 
 def review_request(state: State, plan: dict, ctx: Context) -> dict:
@@ -150,6 +161,8 @@ def build_graph(models: dict, db_path: Path, store, checkpointer=None):
             result = run_tool(call["name"], call["args"], tool_context(state, config, call, db_path))
             if call["name"] == "lookup_order" and not result.startswith("ERROR"):
                 update["order_id"] = call["args"]["order_id"]
+            if call["name"] == "calculate_refund" and not result.startswith("ERROR"):
+                update["calculated_order_id"] = call["args"]["order_id"]
             results[call["id"]] = result
         return {**update, "messages": answer_calls(message, results)}
 
@@ -164,7 +177,8 @@ def build_graph(models: dict, db_path: Path, store, checkpointer=None):
         if plan in rejected:
             problem = "The reviewer already rejected this exact action. Choose a different next step."
         else:
-            problem = check_plan(call["name"], call["args"], state.get("order_id"), ctx)
+            problems = [check_plan(call["name"], call["args"], state.get("order_id"), ctx), undecided(state, call, ctx)]
+            problem = " ".join(p for p in problems if p)
         if problem:
             return {"messages": answer_calls(message, {call["id"]: f"ERROR: {problem}"})}
 
