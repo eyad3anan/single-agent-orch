@@ -182,6 +182,9 @@ def check_edit(name: str, args: dict, edits: dict, paid_cents: int | None) -> No
     """Raise ValueError if a reviewer's edit cannot be used."""
     if not edits or not set(edits) <= EDITABLE[name]:
         raise ValueError(f"You can edit: {', '.join(sorted(EDITABLE[name]))}.")
-    _BY_NAME[name].tool_call_schema.model_validate({**args, **edits})  # ValidationError is a ValueError
+    try:
+        _BY_NAME[name].tool_call_schema.model_validate({**args, **edits})
+    except ValidationError as e:
+        raise ValueError(_explain(e)) from e
     if name == "issue_refund" and int(edits["amount_cents"]) > paid_cents:
         raise ValueError(f"The customer paid {refund.dollars(paid_cents)}, so the refund cannot be higher.")

@@ -2,7 +2,7 @@
 
 An automated support operator for refund requests. It reads a customer's ticket, looks up the order, checks the return policy, works out the exact refund, then stops and asks you before it moves money or emails anyone.
 
-> **Status:** in progress. The refund math, database, tools, agent loop, human review, checkpoints, model routing, fallbacks and memory work in tests, but have not run against the real Gemini and Groq services yet. The `new` and `resume` commands are not built yet, so only `seed` runs today. Progress is tracked in [docs/build-plan.md](docs/build-plan.md).
+> **Status:** everything is built and works in tests. It has not run against the real Gemini and Groq services yet; that is the last phase in [docs/build-plan.md](docs/build-plan.md).
 
 ## What happens to a ticket
 

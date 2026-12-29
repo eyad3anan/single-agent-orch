@@ -43,7 +43,7 @@ class Desk:
         return self._with_graph(model, lambda g: g.invoke(ticket, CONFIG), triage)
 
     def decide(self, model, decision):
-        return self._with_graph(model, lambda g: decide(g, CONFIG, decision))
+        return self._with_graph(model, lambda g: g.invoke(decide(g, CONFIG, decision), CONFIG))
 
     def carry_on(self, model):
         return self._with_graph(model, lambda g: g.invoke(None, CONFIG))

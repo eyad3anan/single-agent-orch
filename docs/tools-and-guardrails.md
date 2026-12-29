@@ -97,18 +97,21 @@ Decisions:
 What the reviewer sees:
 
 ```
-REVIEW NEEDED                              thread 7f3c...
+REVIEW NEEDED
 Action    issue_refund
-Order     1001  Wireless headphones (electronics)
+Order     1001  Wireless headphones (electronics), paid $137.98, nothing refunded yet
 Amount    $137.98
-Reason    damaged, day 10 of 30
+Reason    damaged
+Rule      Damaged or wrong item: day 10 of 30
 Math      $129.99 item + $7.99 shipping
-Ticket    "My headphones arrived damaged, order 1001. Can I get a refund?"
+Ticket
+  | My headphones arrived damaged, order 1001. Can I get a refund?
 Warnings  none
 
 [a]pprove  [e]dit  [r]eject  [q]uit and resume later:
 ```
 
+- Ticket and email text is untrusted. Each line is shown behind a `|`, and control characters become `?`, so it cannot imitate or redraw the screen.
 - **Edit:** a refund's amount can change, and an email's subject and body can change. The original tool call stays in the history. The `ToolMessage` reports what the human changed so the agent uses the new values.
 - **Reject:** a note is required. The agent receives `REJECTED by reviewer: <note>`.
 - `decide()` in `graph.py` is the only way to resume a review. It raises `ValueError` for an unusable decision and leaves the ticket paused, so `main.py` can ask again.

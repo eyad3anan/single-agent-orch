@@ -37,7 +37,7 @@ class Desk:
         return self._run(model, summarizer, thread, lambda g, c: g.invoke(ticket, c))
 
     def decide(self, model, decision, thread="t1", summarizer=None):
-        return self._run(model, summarizer, thread, lambda g, c: decide(g, c, decision))
+        return self._run(model, summarizer, thread, lambda g, c: g.invoke(decide(g, c, decision), c))
 
 
 @pytest.fixture

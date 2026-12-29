@@ -68,7 +68,7 @@ Summarizing in `agent`, the `finish` node, and `SqliteStore` in `prepare` and `f
 - a customer's second ticket sees the outcome of the first
 - one customer's history never appears for another
 
-## [ ] Phase 7: Terminal app
+## [x] Phase 7: Terminal app
 
 `main.py new` and `main.py resume`, the review screen, and printed Thought, Action and Observation lines. Concepts: human in the loop.
 

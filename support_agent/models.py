@@ -7,6 +7,7 @@ import httpx2
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelConnectionError,
+    ModelError,
     ModelRateLimitError,
     ModelTimeoutError,
     OutputParserException,
@@ -31,6 +32,9 @@ PROVIDER_DOWN = (
     groq.InternalServerError,
     httpx2.TransportError,  # Gemini timeouts and failed connections
 )
+
+# Every way a model call can fail, including a bad key.
+MODEL_ERRORS = (ModelError, groq.APIError, httpx2.TransportError)
 
 
 class Triage(BaseModel):

@@ -107,8 +107,8 @@ def review_request(state: State, plan: dict, ctx: Context) -> dict:
     }
 
 
-def decide(graph, config: RunnableConfig, decision: dict):
-    """Resume a paused ticket. Raises ValueError, leaving it paused, if the decision is not usable."""
+def decide(graph, config: RunnableConfig, decision: dict) -> Command:
+    """Check a decision and return the graph input that resumes the ticket. Raises ValueError if it is not usable."""
     waiting = graph.get_state(config).interrupts
     if not waiting:
         raise ValueError("This ticket is not waiting for a review.")
@@ -124,7 +124,7 @@ def decide(graph, config: RunnableConfig, decision: dict):
                 raise ValueError("A rejection needs a note for the agent.")
         case _:
             raise ValueError("The decision must be approve, edit or reject.")
-    return graph.invoke(Command(resume=decision), config)
+    return Command(resume=decision)
 
 
 def build_graph(models: dict, db_path: Path, store, checkpointer=None):
