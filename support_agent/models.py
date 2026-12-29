@@ -61,6 +61,7 @@ def load_models() -> dict:
         return model.with_structured_output(Triage, method="json_schema")
 
     return {
+        "summarizer": _with_backup(_groq("openai/gpt-oss-20b"), _gemini("gemini-3.5-flash-lite")),
         "triage": _with_backup(sorter(_groq("openai/gpt-oss-20b")), sorter(_gemini("gemini-3.5-flash-lite"))),
         "refund": _with_backup(
             _gemini("gemini-helium").bind_tools(TOOLS), _groq("openai/gpt-oss-120b").bind_tools(TOOLS)

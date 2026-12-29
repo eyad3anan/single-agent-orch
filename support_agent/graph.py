@@ -12,7 +12,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
 
-from support_agent import refund
+from support_agent import db, refund
+from support_agent.memory import load_history, removals, save_outcome, shorten
 from support_agent.models import triage
 from support_agent.tools import RISKY_TOOLS, Context, check_edit, check_plan, find_order, run_tool
 
@@ -31,6 +32,7 @@ class State(TypedDict, total=False):
     route: str
     suspicious: bool
     customer_history: str
+    summary: str
     order_id: str
     decision: dict
     rejected: list[dict]
@@ -59,7 +61,9 @@ def build_context(state: State) -> list[AnyMessage]:
         customer_email=state["customer_email"],
         customer_history=state["customer_history"],
     )
-    return [SystemMessage(system), ticket_message(state), *state.get("messages", [])]
+    summary = state.get("summary")
+    earlier = [HumanMessage(f"<earlier_steps>\n{escape(summary, quote=False)}\n</earlier_steps>")] if summary else []
+    return [SystemMessage(system), ticket_message(state), *earlier, *state.get("messages", [])]
 
 
 def tool_context(state: State, config: RunnableConfig, call: dict, db_path: Path) -> Context:
@@ -123,16 +127,20 @@ def decide(graph, config: RunnableConfig, decision: dict):
     return graph.invoke(Command(resume=decision), config)
 
 
-def build_graph(models: dict, db_path: Path, checkpointer=None):
+def build_graph(models: dict, db_path: Path, store, checkpointer=None):
     """`models` comes from `load_models()`: a triage model, plus one model for each route."""
 
     def prepare(state: State) -> State:
         result = triage(models["triage"], [SystemMessage(TRIAGE_PROMPT), ticket_message(state)])
-        # shortcut: no customer history, until customer memory (phase 6) exists
-        return {"route": result.route, "suspicious": result.suspicious, "customer_history": "none"}
+        history = load_history(store, state["customer_email"])
+        return {"route": result.route, "suspicious": result.suspicious, "customer_history": history}
 
     def agent(state: State) -> State:
-        return {"messages": [models[state["route"]].invoke(build_context(state))]}
+        before, old_summary = state.get("messages", []), state.get("summary", "")
+        messages, summary = shorten(before, old_summary, models["summarizer"])
+        reply = models[state["route"]].invoke(build_context({**state, "messages": messages, "summary": summary}))
+        update: State = {"messages": [*removals(before, messages), reply]}
+        return {**update, "summary": summary} if summary != old_summary else update
 
     def tools(state: State, config: RunnableConfig) -> State:
         message = state["messages"][-1]
@@ -179,11 +187,18 @@ def build_graph(models: dict, db_path: Path, checkpointer=None):
             result = f"APPROVED by reviewer. {result}"
         return {"messages": answer_calls(message, {call["id"]: result})}
 
+    def finish(state: State, config: RunnableConfig) -> None:
+        thread_id = config["configurable"]["thread_id"]
+        with db.connect(db_path) as conn:
+            issued = db.get_thread_refund(conn, thread_id) or {}
+        order_id = issued.get("order_id", state.get("order_id"))
+        save_outcome(store, thread_id, state["customer_email"], state["current_date"], order_id, issued.get("amount_cents"))
+
     def after_agent(state: State) -> str:
         message = state["messages"][-1]
         if risky_call(message):
             return "review"
-        return "tools" if message.tool_calls or message.invalid_tool_calls else END
+        return "tools" if message.tool_calls or message.invalid_tool_calls else "finish"
 
     def after_review(state: State) -> str:
         return "agent" if isinstance(state["messages"][-1], ToolMessage) else "execute"
@@ -194,10 +209,12 @@ def build_graph(models: dict, db_path: Path, checkpointer=None):
     graph.add_node(tools)
     graph.add_node(review)
     graph.add_node(execute)
+    graph.add_node(finish)
     graph.add_edge(START, "prepare")
     graph.add_edge("prepare", "agent")
-    graph.add_conditional_edges("agent", after_agent, ["tools", "review", END])
+    graph.add_conditional_edges("agent", after_agent, ["tools", "review", "finish"])
     graph.add_conditional_edges("review", after_review, ["agent", "execute"])
     graph.add_edge("execute", "agent")
     graph.add_edge("tools", "agent")
+    graph.add_edge("finish", END)
     return graph.compile(checkpointer=checkpointer).with_config(recursion_limit=RECURSION_LIMIT)

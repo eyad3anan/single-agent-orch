@@ -37,9 +37,28 @@ class FakeTriage:
         return self.result
 
 
-def as_models(model, triage=None):
+class FakeSummarizer:
+    """Plays back summaries in order; an exception is raised instead of returned."""
+
+    def __init__(self, *replies):
+        self.replies, self.seen = list(replies), []
+
+    def invoke(self, messages, config=None):
+        self.seen.append(messages)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return AIMessage(reply)
+
+
+def as_models(model, triage=None, summarizer=None):
     """The same scripted model for both routes."""
-    return {"triage": triage or FakeTriage(), "refund": model, "question": model}
+    return {
+        "triage": triage or FakeTriage(),
+        "refund": model,
+        "question": model,
+        "summarizer": summarizer or FakeSummarizer(),
+    }
 
 
 def _check_history(messages):

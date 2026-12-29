@@ -13,7 +13,7 @@ from support_agent import models
 from support_agent.models import CAUTIOUS, Triage, load_models, triage
 
 HI = [HumanMessage("Hi")]
-PRIMARY = {"triage": "groq", "refund": "gemini", "question": "gemini"}
+PRIMARY = {"triage": "groq", "summarizer": "groq", "refund": "gemini", "question": "gemini"}
 OTHER = {"groq": "gemini", "gemini": "groq"}
 
 
@@ -77,6 +77,7 @@ def providers(monkeypatch):
 
 @pytest.mark.parametrize("role, model", [
     ("triage", "openai/gpt-oss-20b"),
+    ("summarizer", "openai/gpt-oss-20b"),
     ("refund", "gemini-helium"),
     ("question", "gemini-3.5-flash-lite"),
 ])
@@ -87,6 +88,7 @@ def test_each_role_uses_its_own_model_once(providers, role, model):
 
 @pytest.mark.parametrize("role, backup", [
     ("triage", "gemini-3.5-flash-lite"),
+    ("summarizer", "gemini-3.5-flash-lite"),
     ("refund", "openai/gpt-oss-120b"),
     ("question", "openai/gpt-oss-20b"),
 ])

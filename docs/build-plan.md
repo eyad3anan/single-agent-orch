@@ -58,7 +58,7 @@ The `review` and `execute` nodes, with `SqliteSaver`. Concepts: human in the loo
 - an authentication error does not trigger it
 - failed triage gives `route="refund"` and `suspicious=True`
 
-## [ ] Phase 6: Memory
+## [x] Phase 6: Memory
 
 Summarizing in `agent`, the `finish` node, and `SqliteStore` in `prepare` and `finish`. Concepts: short-term memory, long-term memory.
 

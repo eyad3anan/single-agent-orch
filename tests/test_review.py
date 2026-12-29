@@ -7,6 +7,7 @@ from fakes import FakeTriage, ScriptedModel, act, as_models, call
 from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.store.memory import InMemoryStore
 
 from support_agent import db, graph as graph_module
 from support_agent.graph import build_graph, decide, open_ticket
@@ -35,7 +36,7 @@ class Desk:
 
     def _with_graph(self, model, action, triage=None):
         with SqliteSaver.from_conn_string(str(self.checkpoints)) as saver:
-            return action(build_graph(as_models(model, triage), self.support, saver))
+            return action(build_graph(as_models(model, triage), self.support, InMemoryStore(), saver))
 
     def start(self, model, email="maya@example.com", triage=None):
         ticket = open_ticket("My headphones arrived damaged, order 1001.", email, TODAY)

@@ -63,6 +63,15 @@ def get_order(conn, order_id: str, customer_email: str) -> dict | None:
     return dict(row) if row else None
 
 
+def get_thread_refund(conn, thread_id: str) -> dict | None:
+    """The refund this ticket issued, if any. Refund keys are `thread_id:tool_call_id`."""
+    row = conn.execute(
+        "SELECT order_id, amount_cents FROM refunds WHERE substr(idempotency_key, 1, length(?) + 1) = ? || ':'",
+        (thread_id, thread_id),
+    ).fetchone()
+    return dict(row) if row else None
+
+
 def has_activity(path) -> bool:
     """True if the database holds refunds or emails that seeding would erase."""
     if not path.exists():

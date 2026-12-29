@@ -120,15 +120,15 @@ If both providers fail, the run stops with its state saved, and `resume` continu
 
 ## Short-term memory
 
-This is `messages` within one thread. Before calling the model, `agent` estimates the size with `count_tokens_approximately`. Above 3,000 tokens it:
+This is `messages` within one thread. Before each model call, `shorten()` in `memory.py` estimates its size with `count_tokens_approximately`. Above 3,000 tokens it:
 
-1. Keeps the most recent messages, starting at an AI message so that no tool call is separated from its result.
+1. Keeps the last two turns. A turn is one AI message plus its tool results, so no call loses its result.
 2. Sends the older messages and the current summary to the summarizer.
 3. Stores the new `summary` and deletes the older messages with `RemoveMessage`.
 
-If the summarizer fails, keep the messages and continue.
+If the summarizer fails or returns nothing, the full history stays and the ticket continues. A normal ticket never reaches the threshold. **[tested]**
 
-The threshold is low because Groq's rate limit page lists 8,000 tokens per minute for these models. Your account's limits are at https://console.groq.com/settings/limits.
+The threshold is low because Groq's rate limit page lists 8,000 tokens per minute for these models. With the longest ticket allowed, one request is about 5,300 tokens. A ticket makes several requests, so a full ticket on Groq alone can still reach the limit within a minute; the run then stops with its state saved. Your account's limits are at https://console.groq.com/settings/limits.
 
 A wrong number in a summary cannot change a refund, because `review` recalculates the amount from the database.
 
@@ -136,10 +136,10 @@ A wrong number in a summary cannot change a refund, because `review` recalculate
 
 `SqliteStore` from `langgraph.store.sqlite`, saved in `memory.db`. Call `store.setup()` once at startup.
 
-- Namespace `("customers",)`, key = the customer's email. Namespace labels cannot contain a period, so an email only works as the key. **[tested]**
-- Value: `{"tickets": {thread_id: {"date", "order_id", "outcome", "refund_cents"}}}`. Using the thread ID as the key makes a repeated save harmless.
+- One item per ticket: namespace `("tickets",)`, key = `thread_id`. Saving a ticket twice is harmless, and two tickets for one customer cannot overwrite each other.
+- Value: `customer_email`, `date`, `order_id`, `refund_cents`. `load_history()` filters on `customer_email`. The email is not in the namespace because namespace labels cannot contain a period. **[tested]**
 - `finish` writes it from state and the database. No model text is stored, so a ticket cannot plant instructions for later.
-- `prepare` turns the last five tickets into `customer_history`.
+- `prepare` turns the five latest tickets into `customer_history`. A ticket appears there only after it has finished.
 
 History is background for tone and for spotting patterns. Eligibility comes from the orders database.
 
