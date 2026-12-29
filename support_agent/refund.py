@@ -11,6 +11,11 @@ def dollars(cents: int) -> str:
     return f"${cents // 100:,}.{cents % 100:02d}"
 
 
+def restocking_fee(order) -> int:
+    fee_percent = CHANGED_MIND[order["category"]][1]
+    return (order["item_price_cents"] * fee_percent + 50) // 100  # rounds half a cent up
+
+
 def calculate_refund(order, reason: str, current_date: date) -> dict:
     """`order` is an orders row plus `refunded_cents`, which is None if never refunded."""
     if reason not in ("damaged", "wrong_item", "changed_mind"):
@@ -39,7 +44,7 @@ def calculate_refund(order, reason: str, current_date: date) -> dict:
     rule = f"Change of mind, {order['category']}: day {days} of {window}"
     if days > window:
         return _not_eligible(rule)
-    fee = (item * fee_percent + 50) // 100  # rounds half a cent up
+    fee = restocking_fee(order)
     breakdown = f"{dollars(item)} item"
     if fee:
         breakdown += f" - {dollars(fee)} restocking fee ({fee_percent}%)"

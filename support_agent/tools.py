@@ -1,9 +1,11 @@
 """Tools the model can call, and the checks that run on every call."""
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -123,6 +125,8 @@ def send_customer_email(
 
 TOOLS = [lookup_order, search_policy, calculate_refund, issue_refund, send_customer_email]
 RISKY_TOOLS = {"issue_refund", "send_customer_email"}
+# what a reviewer may change on each risky tool
+EDITABLE = {"issue_refund": {"amount_cents"}, "send_customer_email": {"subject", "body"}}
 _BY_NAME = {t.name: t for t in TOOLS}
 
 
@@ -133,7 +137,51 @@ def run_tool(name: str, args: dict, ctx: Context) -> str:
     try:
         return _BY_NAME[name].invoke({**args, "ctx": ctx})
     except ValidationError as e:
-        problems = "; ".join(f"{'.'.join(map(str, p['loc']))}: {p['msg']}" for p in e.errors())
-        return f"ERROR: Invalid arguments. {problems}"
+        return f"ERROR: {_explain(e)}"
     except ToolException as e:
         return f"ERROR: {e}"
+
+
+def _explain(e: ValidationError) -> str:
+    return "Invalid arguments. " + "; ".join(f"{'.'.join(map(str, p['loc']))}: {p['msg']}" for p in e.errors())
+
+
+def check_plan(name: str, args: dict, order_id: str | None, ctx: Context) -> str | None:
+    """Say what is wrong with a risky call the model planned, or None if a human may see it."""
+    try:
+        args = _BY_NAME[name].tool_call_schema.model_validate(args).model_dump()
+    except ValidationError as e:
+        return _explain(e)
+    order = find_order(args.get("order_id", order_id), ctx)
+
+    if name == "issue_refund":
+        if order is None:
+            return f"Order {args['order_id']} was not found for this customer."
+        result = refund.calculate_refund(order, args["reason"], ctx.current_date)
+        if not result["eligible"]:
+            return f"This order cannot be refunded. {result['rule']}."
+        if args["amount_cents"] != result["amount_cents"]:
+            return f"amount_cents must be {result['amount_cents']} for reason {args['reason']}."
+
+    if name == "send_customer_email":
+        known = set()
+        if order:
+            known = {order["item_price_cents"], order["shipping_cents"], refund.restocking_fee(order), order["refunded_cents"]}
+        for amount in re.findall(r"\$\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*\.\d{2}\b", f"{args['subject']}\n{args['body']}"):
+            if Decimal(re.sub(r"[$,\s]", "", amount)) * 100 not in known:
+                return f"The email mentions {amount}, which is not a price, fee or issued refund on this order."
+    return None
+
+
+def find_order(order_id: str | None, ctx: Context) -> dict | None:
+    with db.connect(ctx.db_path) as conn:
+        return db.get_order(conn, order_id, ctx.customer_email)
+
+
+def check_edit(name: str, args: dict, edits: dict, paid_cents: int | None) -> None:
+    """Raise ValueError if a reviewer's edit cannot be used."""
+    if not edits or not set(edits) <= EDITABLE[name]:
+        raise ValueError(f"You can edit: {', '.join(sorted(EDITABLE[name]))}.")
+    _BY_NAME[name].tool_call_schema.model_validate({**args, **edits})  # ValidationError is a ValueError
+    if name == "issue_refund" and int(edits["amount_cents"]) > paid_cents:
+        raise ValueError(f"The customer paid {refund.dollars(paid_cents)}, so the refund cannot be higher.")

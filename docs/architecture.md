@@ -148,6 +148,6 @@ History is background for tone and for spotting patterns. Eligibility comes from
 
 `resume` looks at the saved state:
 
-- Waiting at an interrupt: show the review screen, then `invoke(Command(resume=decision), config)`.
+- Waiting at an interrupt: show the review screen, then `decide(graph, config, decision)`.
 - Stopped by an error: `invoke(None, config)`.
 - Finished or unknown thread: say so and exit.

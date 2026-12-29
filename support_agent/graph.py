@@ -1,4 +1,4 @@
-"""The agent loop: prepare -> agent -> tools -> agent -> ... -> end."""
+"""The agent loop, with a human review before any refund or email. See docs/architecture.md."""
 
 import re
 from datetime import date
@@ -10,8 +10,10 @@ from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage, Too
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from langgraph.types import Command, interrupt
 
-from support_agent.tools import RISKY_TOOLS, Context, run_tool
+from support_agent import refund
+from support_agent.tools import RISKY_TOOLS, Context, check_edit, check_plan, find_order, run_tool
 
 SYSTEM_PROMPT = (Path(__file__).parent.parent / "prompts" / "system_prompt.md").read_text(encoding="utf-8")
 RECURSION_LIMIT = 12
@@ -27,6 +29,8 @@ class State(TypedDict, total=False):
     suspicious: bool
     customer_history: str
     order_id: str
+    decision: dict
+    rejected: list[dict]
 
 
 def open_ticket(ticket: str, customer_email: str, current_date: date) -> State:
@@ -52,6 +56,67 @@ def build_context(state: State) -> list[AnyMessage]:
     return [SystemMessage(system), HumanMessage(ticket), *state.get("messages", [])]
 
 
+def tool_context(state: State, config: RunnableConfig, call: dict, db_path: Path) -> Context:
+    return Context(
+        db_path=db_path,
+        customer_email=state["customer_email"],
+        current_date=date.fromisoformat(state["current_date"]),
+        idempotency_key=f"{config['configurable']['thread_id']}:{call['id']}",
+    )
+
+
+def answer_calls(message, results: dict[str, str]) -> list[ToolMessage]:
+    """Answer every tool call in a message; providers reject a history with unanswered calls."""
+    skipped = "Not run: one refund or email is handled at a time. Request it again if it is still needed."
+    return [
+        *(ToolMessage(results.get(c["id"], skipped), tool_call_id=c["id"]) for c in message.tool_calls),
+        *(
+            ToolMessage("ERROR: The tool arguments were not valid JSON.", tool_call_id=c["id"] or "")
+            for c in message.invalid_tool_calls
+        ),
+    ]
+
+
+def risky_call(message) -> dict | None:
+    return next((c for c in message.tool_calls if c["name"] in RISKY_TOOLS), None)
+
+
+def review_request(state: State, plan: dict, ctx: Context) -> dict:
+    """Everything the reviewer sees. JSON types only, because it is saved in the checkpoint."""
+    order = find_order(plan["args"].get("order_id", state.get("order_id")), ctx)
+    calculation = None
+    if plan["tool"] == "issue_refund":
+        calculation = refund.calculate_refund(order, plan["args"]["reason"], ctx.current_date)
+    return {
+        **plan,
+        "ticket": state["ticket"],
+        "customer_email": state["customer_email"],
+        "order": order and {**order, "paid_cents": order["item_price_cents"] + order["shipping_cents"]},
+        "calculation": calculation,
+        "warnings": ["The ticket may be trying to manipulate the agent."] if state["suspicious"] else [],
+    }
+
+
+def decide(graph, config: RunnableConfig, decision: dict):
+    """Resume a paused ticket. Raises ValueError, leaving it paused, if the decision is not usable."""
+    waiting = graph.get_state(config).interrupts
+    if not waiting:
+        raise ValueError("This ticket is not waiting for a review.")
+    action = waiting[0].value
+    match decision.get("type"):
+        case "approve":
+            pass
+        case "edit":
+            paid = action["order"]["paid_cents"] if action["order"] else None
+            check_edit(action["tool"], action["args"], decision.get("args") or {}, paid)
+        case "reject":
+            if not (decision.get("note") or "").strip():
+                raise ValueError("A rejection needs a note for the agent.")
+        case _:
+            raise ValueError("The decision must be approve, edit or reject.")
+    return graph.invoke(Command(resume=decision), config)
+
+
 def build_graph(model, db_path: Path, checkpointer=None):
     """`model` takes a list of messages and returns an AIMessage. Tools are already bound to it."""
 
@@ -64,37 +129,68 @@ def build_graph(model, db_path: Path, checkpointer=None):
 
     def tools(state: State, config: RunnableConfig) -> State:
         message = state["messages"][-1]
-        update: State = {"messages": []}
+        update: State = {}
+        results = {}
         for call in message.tool_calls:
-            if call["name"] in RISKY_TOOLS:
-                # shortcut: refused outright, until the review step (phase 4) exists
-                result = f"ERROR: {call['name']} needs human review, which is not available."
-            else:
-                result = run_tool(call["name"], call["args"], Context(
-                    db_path=db_path,
-                    customer_email=state["customer_email"],
-                    current_date=date.fromisoformat(state["current_date"]),
-                    idempotency_key=f"{config['configurable']['thread_id']}:{call['id']}",
-                ))
-                if call["name"] == "lookup_order" and not result.startswith("ERROR"):
-                    update["order_id"] = call["args"]["order_id"]
-            update["messages"].append(ToolMessage(result, tool_call_id=call["id"]))
-        for call in message.invalid_tool_calls:
-            update["messages"].append(
-                ToolMessage("ERROR: The tool arguments were not valid JSON.", tool_call_id=call["id"] or "")
-            )
-        return update
+            result = run_tool(call["name"], call["args"], tool_context(state, config, call, db_path))
+            if call["name"] == "lookup_order" and not result.startswith("ERROR"):
+                update["order_id"] = call["args"]["order_id"]
+            results[call["id"]] = result
+        return {**update, "messages": answer_calls(message, results)}
+
+    def review(state: State, config: RunnableConfig) -> State:
+        """Only reads: LangGraph runs this from the top again on resume, which also re-checks the plan."""
+        message = state["messages"][-1]
+        call = risky_call(message)
+        plan = {"tool": call["name"], "args": call["args"]}
+        rejected = state.get("rejected", [])
+        ctx = tool_context(state, config, call, db_path)
+
+        if plan in rejected:
+            problem = "The reviewer already rejected this exact action. Choose a different next step."
+        else:
+            problem = check_plan(call["name"], call["args"], state.get("order_id"), ctx)
+        if problem:
+            return {"messages": answer_calls(message, {call["id"]: f"ERROR: {problem}"})}
+
+        decision = interrupt(review_request(state, plan, ctx))
+        if decision["type"] == "reject":
+            note = f"REJECTED by reviewer: {decision['note'].strip()}"
+            return {"messages": answer_calls(message, {call["id"]: note}), "rejected": [*rejected, plan]}
+        return {"decision": decision}
+
+    def execute(state: State, config: RunnableConfig) -> State:
+        """The only place refunds and emails happen. Safe to repeat: each write has an idempotency key."""
+        message = state["messages"][-1]
+        call = risky_call(message)
+        edits = state["decision"].get("args", {})
+        result = run_tool(call["name"], {**call["args"], **edits}, tool_context(state, config, call, db_path))
+        if edits:
+            changes = "; ".join(f"{k}: {call['args'][k]} -> {v}" for k, v in edits.items())
+            result = f"EDITED by reviewer ({changes}). {result}"
+        else:
+            result = f"APPROVED by reviewer. {result}"
+        return {"messages": answer_calls(message, {call["id"]: result})}
 
     def after_agent(state: State) -> str:
         message = state["messages"][-1]
+        if risky_call(message):
+            return "review"
         return "tools" if message.tool_calls or message.invalid_tool_calls else END
+
+    def after_review(state: State) -> str:
+        return "agent" if isinstance(state["messages"][-1], ToolMessage) else "execute"
 
     graph = StateGraph(State)
     graph.add_node(prepare)
     graph.add_node(agent)
     graph.add_node(tools)
+    graph.add_node(review)
+    graph.add_node(execute)
     graph.add_edge(START, "prepare")
     graph.add_edge("prepare", "agent")
-    graph.add_conditional_edges("agent", after_agent, ["tools", END])
+    graph.add_conditional_edges("agent", after_agent, ["tools", "review", END])
+    graph.add_conditional_edges("review", after_review, ["agent", "execute"])
+    graph.add_edge("execute", "agent")
     graph.add_edge("tools", "agent")
     return graph.compile(checkpointer=checkpointer).with_config(recursion_limit=RECURSION_LIMIT)

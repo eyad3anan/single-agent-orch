@@ -28,14 +28,14 @@ Dependencies: `langgraph`, `langgraph-checkpoint-sqlite`, `langchain-google-gena
 
 ## [x] Phase 3: ReAct loop
 
-State plus the `prepare`, `agent` and `tools` nodes, driven by a scripted fake model. Triage and customer history are stubbed, and risky tools are refused until phase 4. Concepts: agent loop, ReAct, state.
+State plus the `prepare`, `agent` and `tools` nodes, driven by a scripted fake model. Triage and customer history are stubbed. Concepts: agent loop, ReAct, state.
 
 **Done when** tests show:
 - order, policy and calculation run in sequence and reach a final answer
 - a tool error comes back as a `ToolMessage` and the loop continues
 - a model that never stops hits the limit of 12
 
-## [ ] Phase 4: Human review and checkpoints
+## [x] Phase 4: Human review and checkpoints
 
 The `review` and `execute` nodes, with `SqliteSaver`. Concepts: human in the loop, checkpoints.
 

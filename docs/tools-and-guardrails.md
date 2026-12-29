@@ -111,7 +111,7 @@ Warnings  none
 
 - **Edit:** a refund's amount can change, and an email's subject and body can change. The original tool call stays in the history. The `ToolMessage` reports what the human changed so the agent uses the new values.
 - **Reject:** a note is required. The agent receives `REJECTED by reviewer: <note>`.
-- `main.py` checks what the reviewer types before resuming the graph.
+- `decide()` in `graph.py` is the only way to resume a review. It raises `ValueError` for an unusable decision and leaves the ticket paused, so `main.py` can ask again.
 
 ## Guardrails
 
@@ -128,6 +128,8 @@ Warnings  none
 | Email, always | Recipient is `customer_email` from state | Cannot be changed |
 | Repeat | Not the same tool and arguments as a rejected call | Error `ToolMessage`, no pause |
 | Loop | `recursion_limit=12` | Stop and report that a person is needed |
+
+The email check reads amounts written like `$50` or `500.00`. Other styles, such as `50 euros` or `137,98`, reach the reviewer unchecked.
 
 A reviewer can go above the policy amount as goodwill, up to what the customer paid.
 

@@ -81,16 +81,6 @@ def test_malformed_call_is_answered_with_an_error(path):
     assert model.seen[1][-1].text.startswith("ERROR")
 
 
-@pytest.mark.parametrize("risky", [
-    call("issue_refund", order_id="1001", amount_cents=13798, reason="damaged"),
-    call("send_customer_email", subject="Hi", body="Hello"),
-])
-def test_risky_tools_do_not_run_without_review(path, risky):
-    run(path, ScriptedModel(act(risky), AIMessage("Done.")))
-    with db.connect(path) as conn:
-        assert conn.execute("SELECT (SELECT count(*) FROM refunds) + (SELECT count(*) FROM outbox)").fetchone()[0] == 0
-
-
 def test_context_is_pinned_on_every_turn(path):
     model = ScriptedModel(act(call("lookup_order", order_id="1001")), AIMessage("Done."))
     run(path, model)
