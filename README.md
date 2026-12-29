@@ -2,7 +2,7 @@
 
 An automated support operator for refund requests. It reads a customer's ticket, looks up the order, checks the return policy, works out the exact refund, then stops and asks you before it moves money or emails anyone.
 
-> **Status:** everything is built and has handled tickets with the real Gemini and Groq services. The last full start-to-finish test is still to be repeated on the finished code; see [docs/build-plan.md](docs/build-plan.md).
+> **Status:** everything is built and has handled tickets with the real Gemini and Groq services. The start-to-finish test passed on 2026-12-29; [docs/build-plan.md](docs/build-plan.md) has the results and what they do not cover.
 
 ## What happens to a ticket
 

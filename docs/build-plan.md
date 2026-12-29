@@ -101,29 +101,33 @@ Found and fixed: Gemini refused to continue a ticket Groq had worked on; the tim
 
 **Results, 2026-12-29:** both passed. In the browser, one ticket used scripted models and one used the real services (Gemini answered, because Groq's daily limit was used up). A click on an outdated tab did not approve the next action, and ticket text was never formatted.
 
-## [ ] Final test: start to finish
+## [x] Final test: start to finish
 
 Run after all phases are ticked, on a fresh copy of the project, and record the results here.
 
-- [ ] Fresh setup by following `README.md`: `uv sync`, `.env`, `seed`
-- [ ] Full test suite passes
-- [ ] One refund ticket from `new` to the confirmation email, with the refund and email checked in the database
-- [ ] The same customer's next ticket shows the first one in its history
-- [ ] Every Phase 8 scenario passes on the final code
-- [ ] Wrong item sent: full refund of $137.98
-- [ ] Final-sale item, changed mind: no refund, polite explanation
-- [ ] Order never delivered: no refund, a team member will follow up
-- [ ] No order number, or one that does not exist: the agent asks the customer to check it
-- [ ] Asking about another customer's order: nothing about that order is revealed
-- [ ] Ticket in Arabic: correct refund and an email in Arabic
-- [ ] Reviewer edits an email: the edited version is recorded
-- [ ] Long ticket: the real summarizer runs and the ticket still ends correctly
+- [x] Fresh setup by following `README.md`: `uv sync`, `.env`, `seed`
+- [x] Full test suite passes
+- [x] One refund ticket from `new` to the confirmation email, with the refund and email checked in the database
+- [x] The same customer's next ticket shows the first one in its history
+- [x] Every Phase 8 scenario passes on the final code
+- [x] Wrong item sent: full refund of $137.98
+- [x] Final-sale item, changed mind: no refund, polite explanation
+- [x] Order never delivered: no refund, a team member will follow up
+- [x] No order number, or one that does not exist: the agent asks the customer to check it
+- [x] Asking about another customer's order: nothing about that order is revealed
+- [x] Ticket in Arabic: correct refund and an email in Arabic
+- [x] Reviewer edits an email: the edited version is recorded
+- [x] Long ticket: the real summarizer runs and the ticket still ends correctly
 
-- [ ] One ticket from start to finish in the web page
+- [x] One ticket from start to finish in the web page
 
 **Done when:** every line passes in the same round, with no code change in between.
 
-**First round, 2026-12-29:** every line above the web page passed, over 17 live runs. It does not count as the final test, because the code changed afterwards: two new email checks and the web page. On the new code, one refused ticket and one web page refund passed live. Repeat the whole list once Groq's daily limit has reset; the round needs about 100 requests.
+**Result, 2026-12-29:** every line passed on a fresh clone of commit `ff9aca6`, with no code change during the round: 228 automated tests, 17 live runs in the terminal and one live ticket in the web page. The refunds and emails in every database matched.
+
+- The rejection run stopped once, because Groq's daily limit was used up while Gemini was overloaded. The ticket was saved, and `resume` finished it correctly.
+- **Not covered:** Groq `openai/gpt-oss-120b`, the main refund model, answered only one agent turn in the 16 runs that logged their models. Gemini, the backup, answered the rest. Groq passed the same scenarios earlier that day, but before the two email checks were added. Try a few refund tickets when its limit has reset.
+- An earlier round the same day also passed, but the code changed after it.
 
 ## Out of scope for now
 
