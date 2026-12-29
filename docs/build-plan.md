@@ -6,7 +6,7 @@ Each phase ends with something that runs. Tick a phase only when its check passe
 
 `git init`, `.gitignore` (`.env`, `*.db`, `.venv/`, `__pycache__/`), `.env.example`, and `pyproject.toml` for Python 3.11+.
 
-Dependencies: `langgraph`, `langgraph-checkpoint-sqlite`, `langchain-google-genai`, `langchain-groq`, `pydantic`, `python-dotenv`. Development: `pytest`.
+Dependencies: `langgraph`, `langgraph-checkpoint-sqlite`, `langchain-google-genai`, `langchain-groq`, `groq`, `httpx2`, `pydantic`, `python-dotenv`. Development: `pytest`.
 
 **Done when:** `uv sync` succeeds and `git status` does not list `.env`.
 
@@ -48,11 +48,11 @@ The `review` and `execute` nodes, with `SqliteSaver`. Concepts: human in the loo
 - a message with two tool calls gets an answer for both
 - a paused thread resumes with a new graph and a new database connection
 
-## [ ] Phase 5: Model routing and fallbacks
+## [x] Phase 5: Model routing and fallbacks
 
 `support_agent/models.py` and real triage in `prepare`. Concepts: model routing, model fallbacks.
 
-**Done when** tests with fake models show:
+**Done when** tests with the real provider libraries and a local fake server show:
 - each route selects the right model
 - a rate limit, timeout or server error from either provider triggers the fallback
 - an authentication error does not trigger it

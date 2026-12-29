@@ -3,7 +3,8 @@
 from datetime import date
 
 import pytest
-from fakes import ScriptedModel, act, call
+from fakes import FakeTriage, ScriptedModel, act, as_models, call
+from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -32,13 +33,13 @@ class Desk:
         self.support, self.checkpoints = tmp_path / "support.db", tmp_path / "checkpoints.db"
         db.seed(self.support, TODAY)
 
-    def _with_graph(self, model, action):
+    def _with_graph(self, model, action, triage=None):
         with SqliteSaver.from_conn_string(str(self.checkpoints)) as saver:
-            return action(build_graph(model, self.support, saver))
+            return action(build_graph(as_models(model, triage), self.support, saver))
 
-    def start(self, model, email="maya@example.com"):
+    def start(self, model, email="maya@example.com", triage=None):
         ticket = open_ticket("My headphones arrived damaged, order 1001.", email, TODAY)
-        return self._with_graph(model, lambda g: g.invoke(ticket, CONFIG))
+        return self._with_graph(model, lambda g: g.invoke(ticket, CONFIG), triage)
 
     def decide(self, model, decision):
         return self._with_graph(model, lambda g: decide(g, CONFIG, decision))
@@ -253,3 +254,18 @@ def test_continuing_without_a_decision_stays_paused(desk):
     desk.start(ScriptedModel(act(refund())))
     desk.carry_on(ScriptedModel())
     assert desk.pending()["tool"] == "issue_refund" and desk.nothing_written
+
+
+def test_suspicious_ticket_warns_the_reviewer(desk):
+    desk.start(ScriptedModel(act(refund())), triage=FakeTriage(suspicious=True))
+    assert desk.pending()["warnings"] == ["The ticket may be trying to manipulate the agent."]
+
+
+def test_ticket_continues_after_both_providers_were_down(desk):
+    def down():
+        raise ModelRateLimitError("both providers are busy")
+
+    with pytest.raises(ModelRateLimitError):
+        desk.start(ScriptedModel(forever=down))
+    desk.carry_on(ScriptedModel(act(refund())))
+    assert desk.pending()["tool"] == "issue_refund"

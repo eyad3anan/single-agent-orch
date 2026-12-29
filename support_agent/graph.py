@@ -13,9 +13,12 @@ from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
 
 from support_agent import refund
+from support_agent.models import triage
 from support_agent.tools import RISKY_TOOLS, Context, check_edit, check_plan, find_order, run_tool
 
-SYSTEM_PROMPT = (Path(__file__).parent.parent / "prompts" / "system_prompt.md").read_text(encoding="utf-8")
+PROMPTS = Path(__file__).parent.parent / "prompts"
+SYSTEM_PROMPT = (PROMPTS / "system_prompt.md").read_text(encoding="utf-8")
+TRIAGE_PROMPT = (PROMPTS / "triage_prompt.md").read_text(encoding="utf-8")
 RECURSION_LIMIT = 12
 MAX_TICKET_LENGTH = 4000
 
@@ -45,15 +48,18 @@ def open_ticket(ticket: str, customer_email: str, current_date: date) -> State:
     return {"ticket": ticket, "customer_email": customer_email, "current_date": current_date.isoformat()}
 
 
+def ticket_message(state: State) -> HumanMessage:
+    # Escaped so that ticket text cannot close the tag and pose as something else.
+    return HumanMessage(f"<ticket>\n{escape(state['ticket'], quote=False)}\n</ticket>")
+
+
 def build_context(state: State) -> list[AnyMessage]:
     system = SYSTEM_PROMPT.format(
         current_date=state["current_date"],
         customer_email=state["customer_email"],
         customer_history=state["customer_history"],
     )
-    # Escaped so that ticket text cannot close the tag and pose as something else.
-    ticket = f"<ticket>\n{escape(state['ticket'], quote=False)}\n</ticket>"
-    return [SystemMessage(system), HumanMessage(ticket), *state.get("messages", [])]
+    return [SystemMessage(system), ticket_message(state), *state.get("messages", [])]
 
 
 def tool_context(state: State, config: RunnableConfig, call: dict, db_path: Path) -> Context:
@@ -117,15 +123,16 @@ def decide(graph, config: RunnableConfig, decision: dict):
     return graph.invoke(Command(resume=decision), config)
 
 
-def build_graph(model, db_path: Path, checkpointer=None):
-    """`model` takes a list of messages and returns an AIMessage. Tools are already bound to it."""
+def build_graph(models: dict, db_path: Path, checkpointer=None):
+    """`models` comes from `load_models()`: a triage model, plus one model for each route."""
 
     def prepare(state: State) -> State:
-        # shortcut: fixed values, until triage (phase 5) and customer memory (phase 6) exist
-        return {"route": "refund", "suspicious": False, "customer_history": "none"}
+        result = triage(models["triage"], [SystemMessage(TRIAGE_PROMPT), ticket_message(state)])
+        # shortcut: no customer history, until customer memory (phase 6) exists
+        return {"route": result.route, "suspicious": result.suspicious, "customer_history": "none"}
 
     def agent(state: State) -> State:
-        return {"messages": [model.invoke(build_context(state))]}
+        return {"messages": [models[state["route"]].invoke(build_context(state))]}
 
     def tools(state: State, config: RunnableConfig) -> State:
         message = state["messages"][-1]

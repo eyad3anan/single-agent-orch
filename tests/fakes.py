@@ -2,6 +2,8 @@ from itertools import count
 
 from langchain_core.messages import AIMessage, ToolMessage
 
+from support_agent.models import Triage
+
 _ids = count(1)
 
 
@@ -24,6 +26,20 @@ class ScriptedModel:
         self.seen.append(messages)
         assert len(self.seen) <= 50, "the loop is not being stopped"
         return self.forever() if self.forever else self.replies.pop(0)
+
+
+class FakeTriage:
+    def __init__(self, route="refund", suspicious=False):
+        self.result, self.seen = Triage(route=route, suspicious=suspicious), []
+
+    def invoke(self, messages, config=None):
+        self.seen.append(messages)
+        return self.result
+
+
+def as_models(model, triage=None):
+    """The same scripted model for both routes."""
+    return {"triage": triage or FakeTriage(), "refund": model, "question": model}
 
 
 def _check_history(messages):

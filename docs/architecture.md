@@ -102,20 +102,21 @@ primary.bind_tools(TOOLS).with_fallbacks(
 )
 ```
 
-`PROVIDER_DOWN` needs classes from two places, because `langchain-groq` raises the Groq SDK's own errors **[tested]**:
+`PROVIDER_DOWN` needs classes from three places, because LangChain does not convert every provider error **[tested]**:
 
 - `langchain_core.exceptions`: `ModelRateLimitError`, `ModelTimeoutError`, `ModelConnectionError`, `ModelAPIError`
 - `groq`: `RateLimitError`, `APIConnectionError` (includes timeouts), `InternalServerError`
+- `httpx2`: `TransportError`, which is how Gemini reports timeouts and failed connections
 
 A bad API key or malformed request is left out on purpose. It should fail loudly instead of being hidden by the fallback.
 
-Set `max_retries=1` and `timeout=30` on both. The Gemini adapter defaults to 6 retries and no timeout, which would delay the fallback.
+Each provider gets one attempt with a 30-second timeout, so the backup starts at once. That is `max_retries=1` for Gemini, which counts attempts, and `max_retries=0` for Groq, which counts retries and may wait up to 60 seconds before one.
 
 Leave `temperature` unset for Gemini Helium; its server ignores custom values.
 
 A thread can switch providers partway through. The Gemini adapter handles tool calls that came from another model.
 
-If both providers fail, the run stops with its state saved. `resume` continues it.
+If both providers fail, the run stops with its state saved, and `resume` continues it. **[tested]** If Groq is the backup and its model writes a malformed tool call, Groq answers with a 400 error, which stops the run in the same way.
 
 ## Short-term memory
 

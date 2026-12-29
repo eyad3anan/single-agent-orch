@@ -39,7 +39,7 @@ uv run pytest -q
 
 ## Tests
 
-- Tests use a scripted fake model and temporary databases. They need no API keys or network.
+- Tests use a scripted fake model, a fake provider server on this machine, and temporary databases. They need no API keys or internet.
 - Pass `current_date` in explicitly; tests never read the clock.
 - Test everything you build. Write the test first, watch it fail, then write the code until it passes.
 - Before calling work done, run the full suite and report the real result, including failures and anything left untested.
